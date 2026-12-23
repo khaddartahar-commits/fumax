@@ -62,6 +62,7 @@ private val WarnOrange = Color(0xFFF97316)
 private val DangerRed = Color(0xFFEF4444)
 private val DarkBg = Color(0xFF0D1117)
 private val DarkBar = Color(0xFF161B22)
+private const val LOGIN_URL = "https://mbasic.facebook.com/login"
 
 data class DevLine(val text: String, val color: Color)
 
@@ -78,8 +79,8 @@ fun FumaxOfficialShell() {
     var commandText by remember { mutableStateOf("") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableIntStateOf(0) }
-    var statusText by remember { mutableStateOf("ناجح | جاهز - فيسبوك") }
-    var statusColor by remember { mutableStateOf(OkGreen) }
+    var statusText by remember { mutableStateOf("تحميل | فتح صفحة الدخول...") }
+    var statusColor by remember { mutableStateOf(WarnOrange) }
     var consoleTitle by remember { mutableStateOf("") }
     var consoleLines by remember { mutableStateOf<List<DevLine>?>(null) }
     val clipboard = LocalClipboardManager.current
@@ -123,8 +124,13 @@ fun FumaxOfficialShell() {
         val wv = webViewRef ?: return
 
         when {
-            lower == "دخول" || lower == "الرئيسية" || lower == "فيسبوك" -> {
-                statusText = "تحميل | فتح فيسبوك..."
+            lower == "دخول" || lower == "دخول_مباشر" || lower == "login" -> {
+                statusText = "تحميل | فتح الدخول المباشر..."
+                statusColor = WarnOrange
+                wv.loadUrl(LOGIN_URL)
+            }
+            lower == "m" || lower == "الرئيسية" || lower == "فيسبوك" -> {
+                statusText = "تحميل | فتح m.facebook.com..."
                 statusColor = WarnOrange
                 wv.loadUrl("https://m.facebook.com/")
             }
@@ -164,7 +170,8 @@ fun FumaxOfficialShell() {
             lower == "اوامر" || lower == "help" -> {
                 consoleTitle = "أوامر البرمجة في fumax"
                 consoleLines = listOf(
-                    DevLine("دخول / الرئيسية / فيسبوك", FbBlue),
+                    DevLine("دخول / دخول_مباشر -> فتح الدخول المباشر", FbBlue),
+                    DevLine("m / الرئيسية -> فتح m.facebook.com", FbBlue),
                     DevLine("فحص  -> [آمن] [خطر] [ناجح] [فاشل] [تحذير]", OkGreen),
                     DevLine("جلب  -> Meta, أرقام, بريد, روابط", OkGreen),
                     DevLine("تعديل [نص] -> حقن وتعديل DOM", WarnOrange),
@@ -177,11 +184,11 @@ fun FumaxOfficialShell() {
             }
             lower.startsWith("بحث ") -> {
                 val q = Uri.encode(cmd.removePrefix("بحث ").trim())
-                wv.loadUrl("https://m.facebook.com/search/top/?q=$q")
+                wv.loadUrl("https://mbasic.facebook.com/search/top/?q=$q")
             }
             cmd.isNotEmpty() -> {
                 val q = Uri.encode(cmd)
-                wv.loadUrl("https://m.facebook.com/search/top/?q=$q")
+                wv.loadUrl("https://mbasic.facebook.com/search/top/?q=$q")
             }
         }
         commandText = ""
@@ -243,10 +250,10 @@ fun FumaxOfficialShell() {
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf(
-                "فحص" to FbBlue,
-                "جلب" to OkGreen,
+                "دخول_مباشر" to FbBlue,
+                "فحص" to OkGreen,
+                "جلب" to FbBlue,
                 "تعديل fumax" to WarnOrange,
-                "دخول" to FbBlue,
                 "اوامر" to DangerRed
             ).forEach { (label, col) ->
                 Button(
@@ -307,8 +314,16 @@ fun FumaxOfficialShell() {
                             statusColor = WarnOrange
                         }
                         override fun onPageFinished(view: WebView?, url: String?) {
-                            statusText = "ناجح | متصل"
-                            statusColor = OkGreen
+                            view?.evaluateJavascript("(document.body && document.body.innerText ? document.body.innerText.trim().length : 0)") { raw ->
+                                val len = raw?.trim()?.toIntOrNull() ?: 0
+                                if (len == 0) {
+                                    statusText = "فاشل | DOM فارغ (جرب دخول_مباشر)"
+                                    statusColor = DangerRed
+                                } else {
+                                    statusText = "ناجح | متصل"
+                                    statusColor = OkGreen
+                                }
+                            }
                         }
                         override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                             if (request?.isForMainFrame == true) {
@@ -318,7 +333,7 @@ fun FumaxOfficialShell() {
                         }
                     }
 
-                    loadUrl("https://m.facebook.com/")
+                    loadUrl(LOGIN_URL)
                     webViewRef = this
                 }
             }
@@ -332,7 +347,7 @@ fun FumaxOfficialShell() {
                 value = commandText,
                 onValueChange = { commandText = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("أمر (فحص، جلب، تعديل، اوامر)", color = WarnOrange) },
+                placeholder = { Text("أمر (دخول_مباشر، فحص، جلب، تعديل)", color = WarnOrange) },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = FbBlue,
