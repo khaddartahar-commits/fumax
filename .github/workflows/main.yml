@@ -69,7 +69,7 @@ jobs:
                   minSdk = 24
                   targetSdk = 34
                   versionCode = 1
-                  versionName = "2.0"
+                  versionName = "4.0"
               }
 
               signingConfigs {
@@ -162,8 +162,10 @@ jobs:
           import android.net.Uri
           import android.os.Bundle
           import android.os.Message
+          import android.view.View
           import android.webkit.CookieManager
           import android.webkit.WebChromeClient
+          import android.webkit.WebResourceError
           import android.webkit.WebResourceRequest
           import android.webkit.WebSettings
           import android.webkit.WebView
@@ -173,13 +175,11 @@ jobs:
           import androidx.compose.foundation.background
           import androidx.compose.foundation.horizontalScroll
           import androidx.compose.foundation.layout.Arrangement
-          import androidx.compose.foundation.layout.Box
           import androidx.compose.foundation.layout.Column
           import androidx.compose.foundation.layout.PaddingValues
           import androidx.compose.foundation.layout.Row
           import androidx.compose.foundation.layout.fillMaxSize
           import androidx.compose.foundation.layout.fillMaxWidth
-          import androidx.compose.foundation.layout.height
           import androidx.compose.foundation.layout.heightIn
           import androidx.compose.foundation.layout.padding
           import androidx.compose.foundation.rememberScrollState
@@ -201,468 +201,273 @@ jobs:
           import androidx.compose.runtime.remember
           import androidx.compose.runtime.setValue
           import androidx.compose.ui.Modifier
-          import androidx.compose.ui.graphics.Brush
           import androidx.compose.ui.graphics.Color
           import androidx.compose.ui.platform.LocalClipboardManager
           import androidx.compose.ui.text.AnnotatedString
+          import androidx.compose.ui.text.font.FontWeight
           import androidx.compose.ui.text.input.ImeAction
           import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
           import androidx.compose.ui.viewinterop.AndroidView
           import org.json.JSONTokener
 
-          private val ColorBlue = Color(0xFF1877F2)
-          private val ColorGreen = Color(0xFF16A34A)
-          private val ColorOrange = Color(0xFFF97316)
-          private val ColorRed = Color(0xFFEF4444)
-          private val ColorDarkBg = Color(0xFF0D1117)
-          private val ColorDarkSurface = Color(0xFF161B22)
-          private val ColorLightBg = Color(0xFFF4F6F9)
+          private val FbBlue = Color(0xFF1877F2)
+          private val OkGreen = Color(0xFF16A34A)
+          private val WarnOrange = Color(0xFFF97316)
+          private val DangerRed = Color(0xFFEF4444)
+          private val DarkBg = Color(0xFF0D1117)
+          private val DarkBar = Color(0xFF161B22)
+
+          data class DevLine(val text: String, val color: Color)
 
           class MainActivity : ComponentActivity() {
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
-                  setContent {
-                      FumaxScreen()
-                  }
+                  setContent { FumaxOfficialShell() }
               }
           }
 
           @SuppressLint("SetJavaScriptEnabled")
           @Composable
-          fun FumaxScreen() {
+          fun FumaxOfficialShell() {
               var commandText by remember { mutableStateOf("") }
               var webViewRef by remember { mutableStateOf<WebView?>(null) }
               var progress by remember { mutableIntStateOf(0) }
-              var isDarkMode by remember { mutableStateOf(true) }
-              var textZoom by remember { mutableIntStateOf(100) }
-              var statusMessage by remember { mutableStateOf("جاهز - اكتب (دخول) أو (اوامر)") }
-              var statusColor by remember { mutableStateOf(ColorBlue) }
-              var resultTitle by remember { mutableStateOf("") }
-              var resultText by remember { mutableStateOf<String?>(null) }
+              var statusText by remember { mutableStateOf("ناجح | جاهز - فيسبوك") }
+              var statusColor by remember { mutableStateOf(OkGreen) }
+              var consoleTitle by remember { mutableStateOf("") }
+              var consoleLines by remember { mutableStateOf<List<DevLine>?>(null) }
               val clipboard = LocalClipboardManager.current
 
-              val bgColor = if (isDarkMode) ColorDarkBg else ColorLightBg
-              val barColor = if (isDarkMode) ColorDarkSurface else Color.White
-              val textColor = if (isDarkMode) Color.White else Color(0xFF111827)
-
-              fun applyWebViewDarkMode(wv: WebView, dark: Boolean) {
-                  val js = if (dark) {
-                      """
-                      (function(){
-                        try {
-                          document.documentElement.style.filter = 'invert(0.92) hue-rotate(180deg)';
-                          document.querySelectorAll('img, video').forEach(el => {
-                            el.style.filter = 'invert(1) hue-rotate(180deg)';
-                          });
-                        } catch(e) {}
-                      })();
-                      """.trimIndent()
-                  } else {
-                      """
-                      (function(){
-                        try {
-                          document.documentElement.style.filter = 'none';
-                          document.querySelectorAll('img, video').forEach(el => {
-                            el.style.filter = 'none';
-                          });
-                        } catch(e) {}
-                      })();
-                      """.trimIndent()
+              fun classifyLine(line: String): Color {
+                  val l = line.lowercase()
+                  return when {
+                      l.contains("ناجح") || l.contains("آمن") || l.contains("ok") || l.contains("https://") -> OkGreen
+                      l.contains("فاشل") || l.contains("خطر") || l.contains("خطأ") || l.contains("fail") || l.contains("http://") -> DangerRed
+                      l.contains("تحذير") || l.contains("تنبيه") || l.contains("تحميل") || l.contains("warn") -> WarnOrange
+                      l.startsWith("[") || l.startsWith("===") -> FbBlue
+                      else -> Color.White
                   }
-                  wv.evaluateJavascript(js, null)
               }
 
-              fun showJsResult(title: String, jsCode: String, accent: Color) {
+              fun runJsConsole(title: String, js: String) {
                   val wv = webViewRef ?: return
-                  wv.evaluateJavascript(jsCode) { raw ->
+                  wv.evaluateJavascript(js) { raw ->
                       val decoded = try {
-                          if (raw.isNullOrBlank() || raw == "null") {
-                              "لا توجد نتائج."
-                          } else {
-                              JSONTokener(raw).nextValue().toString()
-                          }
+                          if (raw.isNullOrBlank() || raw == "null") "[فاشل] لا توجد بيانات"
+                          else JSONTokener(raw).nextValue().toString()
                       } catch (_: Exception) {
-                          raw ?: "خطأ في قراءة النتيجة."
+                          "[خطأ] تعذر فك نتيجة JS"
                       }
-                      resultTitle = title
-                      statusColor = accent
-                      resultText = decoded.ifBlank { "لا توجد نتائج." }
+                      val lines = decoded.split("\n")
+                          .map { it.trim() }
+                          .filter { it.isNotEmpty() }
+                          .map { DevLine(it, classifyLine(it)) }
+                      consoleTitle = title
+                      consoleLines = lines
                   }
               }
 
-              fun commandsGuide(): String = """
-                  [التنقل]
-                  - دخول / فيسبوك / الرئيسية
-                  - رسائل / اشعارات / تحديث / رجوع
-                  - نزل / فوق / رابط [url] / بحث [كلمة]
-
-                  [الفحص والجلب]
-                  - فحص : تقرير شامل للصفحة والحالة
-                  - جلب : استخلاص منظم للبيانات كلها
-                  - ارقام : استخراج أرقام الهواتف
-                  - ايميلات : استخراج البريد الإلكتروني
-                  - روابط : استخراج الروابط
-                  - صور : استخراج روابط الصور
-                  - نصوص : استخراج النصوص
-                  - حساب : معلومات الصفحة الحالية
-
-                  [التعديل والمظهر]
-                  - تعديل [نص] : إضافة شريط تعديل ملون أعلى الصفحة
-                  - تلوين : تمييز الروابط والأرقام بالألوان
-                  - ازالة_اعلانات : إخفاء العناصر الدعائية
-                  - تكبير / تصغير : تغيير حجم الخط
-                  - داكن / فاتح : تبديل الوضع
-                  - نسخ_الكل : نسخ كامل نصوص الصفحة
-                  - مسح_النتائج : تصفير نافذة النتائج
-              """.trimIndent()
-
-              fun executeCommand(rawCmd: String) {
+              fun execCmd(rawCmd: String) {
                   val cmd = rawCmd.trim()
                   val lower = cmd.lowercase()
                   val wv = webViewRef ?: return
 
                   when {
-                      lower == "اوامر" || lower == "help" -> {
-                          statusColor = ColorBlue
-                          resultTitle = "دليل أوامر fumax"
-                          resultText = commandsGuide()
-                      }
-                      lower == "مسح_النتائج" -> {
-                          resultText = null
-                          statusMessage = "تم مسح النتائج"
-                          statusColor = ColorGreen
-                      }
-                      lower == "نسخ_الكل" -> {
-                          statusMessage = "جاري نسخ نصوص الصفحة..."
-                          statusColor = ColorGreen
-                          wv.evaluateJavascript("(function(){return document.body.innerText;})()") { raw ->
-                              val decoded = try {
-                                  if (raw.isNullOrBlank() || raw == "null") "" else JSONTokener(raw).nextValue().toString()
-                              } catch (_: Exception) { raw ?: "" }
-                              clipboard.setText(AnnotatedString(decoded))
-                              statusMessage = "تم نسخ كامل نصوص الصفحة"
-                              statusColor = ColorGreen
-                          }
-                      }
-                      lower == "دخول" || lower == "login" || lower == "فيسبوك" -> {
-                          statusMessage = "فتح صفحة تسجيل الدخول..."
-                          statusColor = ColorBlue
-                          wv.loadUrl("https://m.facebook.com/login.php")
-                      }
-                      lower == "الرئيسية" || lower == "home" -> {
-                          statusMessage = "فتح الرئيسية..."
-                          statusColor = ColorBlue
+                      lower == "دخول" || lower == "الرئيسية" || lower == "فيسبوك" -> {
+                          statusText = "تحميل | فتح فيسبوك..."
+                          statusColor = WarnOrange
                           wv.loadUrl("https://m.facebook.com/")
                       }
-                      lower == "رسائل" || lower == "msg" -> {
-                          statusMessage = "فتح الرسائل..."
-                          statusColor = ColorGreen
-                          wv.loadUrl("https://m.facebook.com/messages/")
+                      lower == "تحديث" -> {
+                          statusText = "تحميل | تحديث الصفحة..."
+                          statusColor = WarnOrange
+                          wv.reload()
                       }
-                      lower == "اشعارات" || lower == "إشعارات" -> {
-                          statusMessage = "فتح الإشعارات..."
-                          statusColor = ColorOrange
-                          wv.loadUrl("https://m.facebook.com/notifications.php")
-                      }
-                      lower == "داكن" || lower == "dark" -> {
-                          isDarkMode = true
-                          applyWebViewDarkMode(wv, true)
-                          statusMessage = "الوضع الداكن مفعّل"
-                          statusColor = ColorGreen
-                      }
-                      lower == "فاتح" || lower == "light" -> {
-                          isDarkMode = false
-                          applyWebViewDarkMode(wv, false)
-                          statusMessage = "الوضع الفاتح مفعّل"
-                          statusColor = ColorOrange
-                      }
-                      lower == "تكبير" -> {
-                          textZoom = (textZoom + 15).coerceAtMost(180)
-                          wv.settings.textZoom = textZoom
-                          statusMessage = "تكبير الخط: $textZoom%"
-                          statusColor = ColorBlue
-                      }
-                      lower == "تصغير" -> {
-                          textZoom = (textZoom - 15).coerceAtLeast(70)
-                          wv.settings.textZoom = textZoom
-                          statusMessage = "تصغير الخط: $textZoom%"
-                          statusColor = ColorOrange
-                      }
-                      lower == "تلوين" -> {
-                          statusMessage = "تمييز العناصر بالألوان..."
-                          statusColor = ColorGreen
-                          wv.evaluateJavascript(
-                              """
-                              (function(){
-                                document.querySelectorAll('a').forEach(e => e.style.outline = '2px solid #1877F2');
-                                document.querySelectorAll('button, [role=button]').forEach(e => e.style.outline = '2px solid #16A34A');
-                                document.querySelectorAll('img').forEach(e => e.style.outline = '2px solid #F97316');
-                              })();
-                              """.trimIndent(),
-                              null
-                          )
-                      }
-                      lower == "ازالة_اعلانات" -> {
-                          statusMessage = "إخفاء العناصر الدعائية..."
-                          statusColor = ColorRed
-                          wv.evaluateJavascript(
-                              """
-                              (function(){
-                                const kw = ['sponsored','ممول','إعلان','ad '];
-                                document.querySelectorAll('article, div').forEach(el => {
-                                  const t = (el.innerText || '').toLowerCase();
-                                  if (t.length < 400 && kw.some(k => t.includes(k))) {
-                                    el.style.display = 'none';
-                                  }
-                                });
-                              })();
-                              """.trimIndent(),
-                              null
-                          )
-                      }
-                      lower.startsWith("تعديل ") -> {
-                          val note = cmd.removePrefix("تعديل ").trim().replace("'", "\\'")
-                          statusMessage = "تطبيق التعديل..."
-                          statusColor = ColorOrange
-                          wv.evaluateJavascript(
-                              """
-                              (function(){
-                                document.title = '$note';
-                                let b = document.getElementById('fumax-banner');
-                                if (!b) {
-                                  b = document.createElement('div');
-                                  b.id = 'fumax-banner';
-                                  b.style.cssText = 'position:sticky;top:0;z-index:99999;background:#1877F2;color:#fff;padding:8px;font-weight:bold;text-align:center;';
-                                  document.body.prepend(b);
-                                }
-                                b.textContent = 'FUMAX: $note';
-                              })();
-                              """.trimIndent(),
-                              null
-                          )
+                      lower == "رجوع" -> {
+                          if (wv.canGoBack()) wv.goBack()
                       }
                       lower == "فحص" -> {
-                          statusMessage = "فحص شامل للصفحة..."
-                          statusColor = ColorBlue
-                          showJsResult(
-                              "تقرير الفحص الشامل",
+                          statusText = "فحص | تحليل الصفحة والأمان..."
+                          statusColor = FbBlue
+                          runJsConsole(
+                              "وحدة الفحص البرمجي (فحص / آمن / خطر)",
                               """
                               (function(){
-                                const links = document.querySelectorAll('a[href]').length;
-                                const imgs = document.querySelectorAll('img[src]').length;
+                                const https = location.protocol === 'https:';
+                                const hasCookie = !!(document.cookie && document.cookie.length > 0);
+                                const pwdInputs = document.querySelectorAll('input[type="password"]').length;
+                                const scripts = document.scripts.length;
+                                const iframes = document.querySelectorAll('iframe').length;
                                 const forms = document.querySelectorAll('form').length;
-                                const btns = document.querySelectorAll('button,[role=button]').length;
+                                const links = document.querySelectorAll('a[href]').length;
                                 const textLen = (document.body.innerText || '').length;
-                                const hasCookie = document.cookie.length > 0;
                                 return [
-                                  'العنوان: ' + document.title,
-                                  'الرابط: ' + location.href,
-                                  'اللغة: ' + (document.documentElement.lang || 'غير محددة'),
-                                  'كوكيز نشطة: ' + (hasCookie ? 'نعم' : 'لا'),
-                                  'الروابط: ' + links,
-                                  'الصور: ' + imgs,
-                                  'النماذج: ' + forms,
-                                  'الأزرار: ' + btns,
-                                  'طول النص: ' + textLen
-                                ].join('\\n');
+                                  '=== حالة الأمان ===',
+                                  https ? '[آمن] بروتوكول HTTPS مفعل' : '[خطر] الاتصال غير مشفر HTTP',
+                                  hasCookie ? '[ناجح] جلسة الكوكيز نشطة' : '[فاشل] لا توجد كوكيز في المستند',
+                                  iframes > 2 ? '[تحذير] عدد الإطارات مرتفع: ' + iframes : '[آمن] عدد الإطارات: ' + iframes,
+                                  pwdInputs > 0 ? '[تنبيه] حقل كلمة مرور ظاهر في الصفحة' : '[آمن] لا توجد حقول كلمة مرور ظاهرة',
+                                  '=== فحص البنية البرمجية ===',
+                                  textLen > 30 ? '[ناجح] DOM محمّل (' + textLen + ' حرف)' : '[فاشل] DOM فارغ أو قيد التحميل',
+                                  '[معلومة] URL: ' + location.href,
+                                  '[معلومة] Title: ' + (document.title || 'بدون عنوان'),
+                                  '[معلومة] Scripts: ' + scripts + ' | Forms: ' + forms + ' | Links: ' + links
+                                ].join('\n');
                               })()
-                              """.trimIndent(),
-                              ColorBlue
+                              """.trimIndent()
                           )
                       }
                       lower == "جلب" -> {
-                          statusMessage = "جلب كل البيانات..."
-                          statusColor = ColorGreen
-                          showJsResult(
-                              "جلب البيانات الكاملة",
+                          statusText = "جلب | استخراج البيانات..."
+                          statusColor = OkGreen
+                          runJsConsole(
+                              "وحدة الجلب الكامل (جلب)",
                               """
                               (function(){
-                                const bodyText = document.body.innerText || '';
-                                const phones = [...new Set((bodyText.match(/(\+?\d[\d\s\-]{7,14}\d)/g) || []))].slice(0,25);
-                                const emails = [...new Set((bodyText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || []))].slice(0,25);
+                                const txt = document.body.innerText || '';
+                                const phones = [...new Set((txt.match(/(\+?\d[\d\s\-]{7,14}\d)/g) || []))].slice(0,25);
+                                const mails = [...new Set((txt.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || []))].slice(0,25);
                                 const links = [...new Set(Array.from(document.querySelectorAll('a[href]')).map(e=>e.href).filter(h=>h.startsWith('http')))].slice(0,25);
-                                const imgs = [...new Set(Array.from(document.querySelectorAll('img[src]')).map(e=>e.src).filter(s=>s.startsWith('http')))].slice(0,20);
+                                const meta = Array.from(document.querySelectorAll('meta[name],meta[property]')).map(m=>(m.getAttribute('name')||m.getAttribute('property'))+': '+(m.getAttribute('content')||'')).slice(0,12);
                                 return [
-                                  '=== معلومات ===',
-                                  document.title + ' | ' + location.href,
+                                  '=== Meta ===',
+                                  meta.join('\n') || '[فاشل] لا توجد وسوم Meta',
                                   '=== أرقام ===',
-                                  phones.join('\\n') || 'لا يوجد',
-                                  '=== إيميلات ===',
-                                  emails.join('\\n') || 'لا يوجد',
+                                  phones.join('\n') || '[فاشل] لا يوجد أرقام',
+                                  '=== بريد ===',
+                                  mails.join('\n') || '[فاشل] لا يوجد بريد',
                                   '=== روابط ===',
-                                  links.join('\\n') || 'لا يوجد',
-                                  '=== صور ===',
-                                  imgs.join('\\n') || 'لا يوجد',
-                                  '=== مقتطف نصوص ===',
-                                  bodyText.slice(0, 1500)
-                                ].join('\\n');
+                                  links.join('\n') || '[فاشل] لا يوجد روابط'
+                                ].join('\n');
                               })()
-                              """.trimIndent(),
-                              ColorGreen
+                              """.trimIndent()
                           )
                       }
-                      lower == "ايميلات" || lower == "بريد" -> {
-                          showJsResult(
-                              "البريد الإلكتروني",
-                              "(function(){const t=document.body.innerText||'';const m=t.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi)||[];return [...new Set(m)].join('\\n')||'لم يتم العثور على بريد';})()",
-                              ColorOrange
+                      lower.startsWith("تعديل ") -> {
+                          val val = cmd.removePrefix("تعديل ").trim().replace("\\", "\\\\").replace("'", "\\'")
+                          statusText = "تعديل | حقن JS في الصفحة..."
+                          statusColor = WarnOrange
+                          wv.evaluateJavascript(
+                              """
+                              (function(){
+                                try {
+                                  document.title = '$val';
+                                  let bar = document.getElementById('fumax-dev-bar');
+                                  if (!bar) {
+                                    bar = document.createElement('div');
+                                    bar.id = 'fumax-dev-bar';
+                                    bar.style.cssText = 'position:sticky;top:0;z-index:999999;background:#1877F2;color:#fff;padding:6px 10px;font-size:12px;font-weight:bold;';
+                                    document.body.prepend(bar);
+                                  }
+                                  bar.textContent = '[ناجح] تعديل: $val';
+                                  return '[ناجح] تم التعديل في DOM';
+                                } catch(e) {
+                                  return '[فاشل] ' + e.message;
+                                }
+                              })()
+                              """.trimIndent()
+                          ) { res ->
+                              val msg = try { JSONTokener(res ?: "").nextValue().toString() } catch (_: Exception) { res ?: "" }
+                              statusText = msg
+                              statusColor = if (msg.contains("ناجح")) OkGreen else DangerRed
+                          }
+                      }
+                      lower == "اوامر" || lower == "help" -> {
+                          consoleTitle = "أوامر البرمجة في fumax"
+                          consoleLines = listOf(
+                              DevLine("دخول / الرئيسية / فيسبوك", FbBlue),
+                              DevLine("فحص  -> [آمن] [خطر] [ناجح] [فاشل] [تحذير]", OkGreen),
+                              DevLine("جلب  -> Meta, أرقام, بريد, روابط", OkGreen),
+                              DevLine("تعديل [نص] -> حقن وتعديل DOM", WarnOrange),
+                              DevLine("بحث [كلمة] / رابط [url] / تحديث / رجوع", FbBlue)
                           )
-                      }
-                      lower == "روابط" || lower == "links" -> {
-                          showJsResult(
-                              "الروابط المستخلصة",
-                              "(function(){var a=Array.from(document.querySelectorAll('a[href]')).map(e=>e.href).filter(h=>h.startsWith('http'));return [...new Set(a)].slice(0,80).join('\\n');})()",
-                              ColorBlue
-                          )
-                      }
-                      lower == "صور" || lower == "images" -> {
-                          showJsResult(
-                              "روابط الصور",
-                              "(function(){var i=Array.from(document.querySelectorAll('img[src]')).map(e=>e.src).filter(s=>s.startsWith('http'));return [...new Set(i)].slice(0,60).join('\\n');})()",
-                              ColorOrange
-                          )
-                      }
-                      lower == "نصوص" || lower == "text" -> {
-                          showJsResult(
-                              "نصوص الصفحة",
-                              "(function(){return document.body.innerText.slice(0, 5000);})()",
-                              ColorGreen
-                          )
-                      }
-                      lower == "ارقام" || lower == "أرقام" || lower == "phones" -> {
-                          showJsResult(
-                              "أرقام الهواتف",
-                              "(function(){var t=document.body.innerText;var m=t.match(/(\\+?\\d[\\d\\s\\-]{7,14}\\d)/g)||[];return [...new Set(m)].join('\\n')||'لم يتم العثور على أرقام';})()",
-                              ColorRed
-                          )
-                      }
-                      lower == "حساب" || lower == "info" -> {
-                          showJsResult(
-                              "معلومات الصفحة",
-                              "(function(){return 'العنوان: ' + document.title + '\\nالرابط: ' + window.location.href;})()",
-                              ColorBlue
-                          )
-                      }
-                      lower == "نزل" || lower == "تحت" || lower == "down" -> {
-                          wv.evaluateJavascript("window.scrollBy({top: 700, behavior: 'smooth'});", null)
-                      }
-                      lower == "فوق" || lower == "اصعد" || lower == "up" -> {
-                          wv.evaluateJavascript("window.scrollBy({top: -700, behavior: 'smooth'});", null)
-                      }
-                      lower == "تحديث" || lower == "refresh" -> {
-                          wv.reload()
-                      }
-                      lower == "رجوع" || lower == "back" -> {
-                          if (wv.canGoBack()) wv.goBack()
                       }
                       lower.startsWith("رابط ") -> {
-                          val target = cmd.removePrefix("رابط ").trim()
-                          val finalUrl = if (target.startsWith("http")) target else "https://$target"
-                          wv.loadUrl(finalUrl)
+                          val t = cmd.removePrefix("رابط ").trim()
+                          wv.loadUrl(if (t.startsWith("http")) t else "https://$t")
                       }
                       lower.startsWith("بحث ") -> {
-                          val query = Uri.encode(cmd.removePrefix("بحث ").trim())
-                          wv.loadUrl("https://m.facebook.com/search/top/?q=$query")
+                          val q = Uri.encode(cmd.removePrefix("بحث ").trim())
+                          wv.loadUrl("https://m.facebook.com/search/top/?q=$q")
                       }
                       cmd.isNotEmpty() -> {
-                          val query = Uri.encode(cmd)
-                          wv.loadUrl("https://m.facebook.com/search/top/?q=$query")
+                          val q = Uri.encode(cmd)
+                          wv.loadUrl("https://m.facebook.com/search/top/?q=$q")
                       }
                   }
                   commandText = ""
               }
 
-              if (resultText != null) {
+              if (consoleLines != null) {
                   AlertDialog(
-                      onDismissRequest = { resultText = null },
-                      containerColor = barColor,
-                      title = { Text(resultTitle, color = statusColor) },
+                      onDismissRequest = { consoleLines = null },
+                      containerColor = DarkBar,
+                      title = { Text(consoleTitle, color = FbBlue, fontWeight = FontWeight.Bold, fontSize = 15.sp) },
                       text = {
                           Column(
                               modifier = Modifier
-                                  .heightIn(max = 380.dp)
-                                  .verticalScroll(rememberScrollState())
+                                  .heightIn(max = 400.dp)
+                                  .verticalScroll(rememberScrollState()),
+                              verticalArrangement = Arrangement.spacedBy(4.dp)
                           ) {
-                              Text(resultText ?: "", color = textColor)
+                              consoleLines?.forEach { line ->
+                                  Text(line.text, color = line.color, fontSize = 13.sp)
+                              }
                           }
                       },
                       confirmButton = {
                           Button(
                               onClick = {
-                                  clipboard.setText(AnnotatedString(resultText ?: ""))
-                                  resultText = null
+                                  val plain = consoleLines?.joinToString("\n") { it.text } ?: ""
+                                  clipboard.setText(AnnotatedString(plain))
+                                  consoleLines = null
                               },
-                              colors = ButtonDefaults.buttonColors(containerColor = ColorGreen)
-                          ) {
-                              Text("نسخ", color = Color.White)
-                          }
+                              colors = ButtonDefaults.buttonColors(containerColor = OkGreen)
+                          ) { Text("نسخ", color = Color.White) }
                       },
                       dismissButton = {
-                          TextButton(onClick = { resultText = null }) {
-                              Text("إغلاق", color = ColorRed)
+                          TextButton(onClick = { consoleLines = null }) {
+                              Text("إغلاق", color = DangerRed)
                           }
                       }
                   )
               }
 
-              Column(
-                  modifier = Modifier
-                      .fillMaxSize()
-                      .background(bgColor)
-              ) {
-                  Box(
-                      modifier = Modifier
-                          .fillMaxWidth()
-                          .height(5.dp)
-                          .background(
-                              Brush.horizontalGradient(
-                                  listOf(ColorBlue, ColorGreen, ColorOrange, ColorRed)
-                              )
-                          )
-                  )
-
+              Column(modifier = Modifier.fillMaxSize().background(DarkBg)) {
+                  // شريط علوي يشبه هوية فيسبوك مع حالة برمجية ملونة
                   Row(
                       modifier = Modifier
                           .fillMaxWidth()
-                          .background(barColor)
-                          .padding(horizontal = 8.dp, vertical = 4.dp),
+                          .background(FbBlue)
+                          .padding(horizontal = 10.dp, vertical = 8.dp),
                       horizontalArrangement = Arrangement.SpaceBetween
                   ) {
-                      Text(
-                          text = statusMessage,
-                          color = statusColor,
-                          modifier = Modifier.weight(1f)
-                      )
-                      TextButton(
-                          onClick = { executeCommand("دخول") },
-                          contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                      ) {
-                          Text("دخول", color = ColorBlue)
-                      }
+                      Text("facebook", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                      Text(statusText, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))
                   }
 
+                  // شريط أوامر سريع مدمج
                   Row(
                       modifier = Modifier
                           .fillMaxWidth()
-                          .background(bgColor)
+                          .background(DarkBar)
                           .horizontalScroll(rememberScrollState())
-                          .padding(horizontal = 6.dp, vertical = 3.dp),
+                          .padding(horizontal = 6.dp, vertical = 4.dp),
                       horizontalArrangement = Arrangement.spacedBy(6.dp)
                   ) {
                       listOf(
-                          "فحص" to ColorBlue,
-                          "جلب" to ColorGreen,
-                          "تلوين" to ColorOrange,
-                          "ازالة_اعلانات" to ColorRed,
-                          "اوامر" to ColorBlue
+                          "فحص" to FbBlue,
+                          "جلب" to OkGreen,
+                          "تعديل fumax" to WarnOrange,
+                          "دخول" to FbBlue,
+                          "اوامر" to DangerRed
                       ).forEach { (label, col) ->
                           Button(
-                              onClick = { executeCommand(label) },
+                              onClick = { execCmd(label) },
                               colors = ButtonDefaults.buttonColors(containerColor = col),
                               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-                          ) {
-                              Text(label, color = Color.White)
-                          }
+                          ) { Text(label, color = Color.White, fontSize = 12.sp) }
                       }
                   }
 
@@ -670,17 +475,17 @@ jobs:
                       LinearProgressIndicator(
                           progress = { progress / 100f },
                           modifier = Modifier.fillMaxWidth(),
-                          color = ColorBlue,
-                          trackColor = ColorDarkSurface
+                          color = FbBlue,
+                          trackColor = DarkBar
                       )
                   }
 
+                  // واجهة التصفح الرئيسية
                   AndroidView(
-                      modifier = Modifier
-                          .weight(1f)
-                          .fillMaxWidth(),
+                      modifier = Modifier.weight(1f).fillMaxWidth(),
                       factory = { context ->
                           WebView(context).apply {
+                              setLayerType(View.LAYER_TYPE_HARDWARE, null)
                               settings.javaScriptEnabled = true
                               settings.domStorageEnabled = true
                               settings.databaseEnabled = true
@@ -688,9 +493,8 @@ jobs:
                               settings.javaScriptCanOpenWindowsAutomatically = true
                               settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                               settings.cacheMode = WebSettings.LOAD_DEFAULT
-                              settings.textZoom = textZoom
                               settings.userAgentString =
-                                  "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                                  "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
                               CookieManager.getInstance().setAcceptCookie(true)
                               CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
@@ -699,76 +503,68 @@ jobs:
                                   override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                       progress = newProgress
                                   }
-
                                   override fun onCreateWindow(
                                       view: WebView?,
                                       isDialog: Boolean,
                                       isUserGesture: Boolean,
                                       resultMsg: Message?
                                   ): Boolean {
-                                      val transport = resultMsg?.obj as? WebView.WebViewTransport
-                                      transport?.webView = view
+                                      (resultMsg?.obj as? WebView.WebViewTransport)?.webView = view
                                       resultMsg?.sendToTarget()
                                       return true
                                   }
                               }
 
                               webViewClient = object : WebViewClient() {
-                                  override fun shouldOverrideUrlLoading(
-                                      view: WebView?,
-                                      request: WebResourceRequest?
-                                  ): Boolean = false
-
+                                  override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
                                   override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                      statusMessage = "تحميل: ${url ?: "فيسبوك"}"
-                                      statusColor = ColorOrange
+                                      statusText = "تحميل | ${url ?: ""}"
+                                      statusColor = WarnOrange
                                   }
-
                                   override fun onPageFinished(view: WebView?, url: String?) {
-                                      statusMessage = "متصل: ${url ?: "فيسبوك"}"
-                                      statusColor = ColorGreen
-                                      if (view != null) {
-                                          applyWebViewDarkMode(view, isDarkMode)
+                                      statusText = "ناجح | متصل"
+                                      statusColor = OkGreen
+                                  }
+                                  override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                                      if (request?.isForMainFrame == true) {
+                                          statusText = "فاشل | ${error?.description ?: "خطأ"}"
+                                          statusColor = DangerRed
                                       }
                                   }
                               }
 
-                              loadUrl("https://m.facebook.com/login.php")
+                              loadUrl("https://m.facebook.com/")
                               webViewRef = this
                           }
                       }
                   )
 
+                  // خانة الأوامر البرمجية في الأسفل
                   Row(
-                      modifier = Modifier
-                          .fillMaxWidth()
-                          .background(barColor)
-                          .padding(8.dp),
+                      modifier = Modifier.fillMaxWidth().background(DarkBar).padding(8.dp),
                       horizontalArrangement = Arrangement.spacedBy(8.dp)
                   ) {
                       OutlinedTextField(
                           value = commandText,
                           onValueChange = { commandText = it },
                           modifier = Modifier.weight(1f),
-                          placeholder = { Text("أمر (فحص، جلب، تعديل، ارقام، اوامر)", color = ColorOrange) },
+                          placeholder = { Text("أمر (فحص، جلب، تعديل، اوامر)", color = WarnOrange) },
                           singleLine = true,
                           colors = OutlinedTextFieldDefaults.colors(
-                              focusedBorderColor = ColorBlue,
-                              unfocusedBorderColor = ColorGreen,
-                              focusedTextColor = textColor,
-                              unfocusedTextColor = textColor,
-                              cursorColor = ColorRed
+                              focusedBorderColor = FbBlue,
+                              unfocusedBorderColor = OkGreen,
+                              focusedTextColor = Color.White,
+                              unfocusedTextColor = Color.White,
+                              cursorColor = DangerRed
                           ),
                           keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                          keyboardActions = KeyboardActions(onSend = { executeCommand(commandText) })
+                          keyboardActions = KeyboardActions(onSend = { execCmd(commandText) })
                       )
                       Button(
-                          onClick = { executeCommand(commandText) },
+                          onClick = { execCmd(commandText) },
                           modifier = Modifier.alignByBaseline(),
-                          colors = ButtonDefaults.buttonColors(containerColor = ColorBlue)
-                      ) {
-                          Text("تنفيذ", color = Color.White)
-                      }
+                          colors = ButtonDefaults.buttonColors(containerColor = FbBlue)
+                      ) { Text("تنفيذ", color = Color.White) }
                   }
               }
           }
@@ -780,7 +576,7 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add gradle.properties settings.gradle.kts build.gradle.kts app/
           if ! git diff --cached --quiet; then
-            git commit -m "Generate fumax v2 Android project files"
+            git commit -m "Update fumax v4 official-like shell and dev console"
             git push
           fi
 
