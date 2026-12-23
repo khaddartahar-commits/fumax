@@ -17,7 +17,10 @@ android {
 
     signingConfigs {
         create("release") {
-            storeFile = file(System.getenv("FUMAX_KEYSTORE") ?: "fumax-release.jks")
+            val ksPath = System.getenv("FUMAX_KEYSTORE")
+            if (!ksPath.isNullOrBlank()) {
+                storeFile = file(ksPath)
+            }
             storePassword = System.getenv("FUMAX_STORE_PASS") ?: "fumax123456"
             keyAlias = System.getenv("FUMAX_KEY_ALIAS") ?: "fumax"
             keyPassword = System.getenv("FUMAX_KEY_PASS") ?: "fumax123456"
