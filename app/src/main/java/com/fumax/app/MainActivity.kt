@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
+import android.util.Base64
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import org.json.JSONObject
 import org.json.JSONTokener
 
 private val FbBlue = Color(0xFF1877F2)
@@ -93,15 +95,19 @@ fun FumaxOfficialShell() {
         }
     }
 
+    fun decodeJsResult(raw: String?): String {
+        return try {
+            if (raw.isNullOrBlank() || raw == "null") "[فاشل] لا توجد بيانات"
+            else JSONTokener(raw).nextValue().toString()
+        } catch (_: Exception) {
+            raw ?: "[خطأ] تعذر فك نتيجة JS"
+        }
+    }
+
     fun runJsConsole(title: String, js: String) {
         val wv = webViewRef ?: return
         wv.evaluateJavascript(js) { raw ->
-            val decoded = try {
-                if (raw.isNullOrBlank() || raw == "null") "[فاشل] لا توجد بيانات"
-                else JSONTokener(raw).nextValue().toString()
-            } catch (_: Exception) {
-                "[خطأ] تعذر فك نتيجة JS"
-            }
+            val decoded = decodeJsResult(raw)
             val lines = decoded.split("\n")
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
@@ -133,85 +139,24 @@ fun FumaxOfficialShell() {
             lower == "فحص" -> {
                 statusText = "فحص | تحليل الصفحة والأمان..."
                 statusColor = FbBlue
-                runJsConsole(
-                    "وحدة الفحص البرمجي (فحص / آمن / خطر)",
-                    """
-                    (function(){
-                      const https = location.protocol === 'https:';
-                      const hasCookie = !!(document.cookie && document.cookie.length > 0);
-                      const pwdInputs = document.querySelectorAll('input[type="password"]').length;
-                      const scripts = document.scripts.length;
-                      const iframes = document.querySelectorAll('iframe').length;
-                      const forms = document.querySelectorAll('form').length;
-                      const links = document.querySelectorAll('a[href]').length;
-                      const textLen = (document.body.innerText || '').length;
-                      return [
-                        '=== حالة الأمان ===',
-                        https ? '[آمن] بروتوكول HTTPS مفعل' : '[خطر] الاتصال غير مشفر HTTP',
-                        hasCookie ? '[ناجح] جلسة الكوكيز نشطة' : '[فاشل] لا توجد كوكيز في المستند',
-                        iframes > 2 ? '[تحذير] عدد الإطارات مرتفع: ' + iframes : '[آمن] عدد الإطارات: ' + iframes,
-                        pwdInputs > 0 ? '[تنبيه] حقل كلمة مرور ظاهر في الصفحة' : '[آمن] لا توجد حقول كلمة مرور ظاهرة',
-                        '=== فحص البنية البرمجية ===',
-                        textLen > 30 ? '[ناجح] DOM محمّل (' + textLen + ' حرف)' : '[فاشل] DOM فارغ أو قيد التحميل',
-                        '[معلومة] URL: ' + location.href,
-                        '[معلومة] Title: ' + (document.title || 'بدون عنوان'),
-                        '[معلومة] Scripts: ' + scripts + ' | Forms: ' + forms + ' | Links: ' + links
-                      ].join('\n');
-                    })()
-                    """.trimIndent()
-                )
+                val js = "(function(){const https=location.protocol==='https:';const hasCookie=!!(document.cookie&&document.cookie.length>0);const pwdInputs=document.querySelectorAll('input[type=\"password\"]').length;const scripts=document.scripts.length;const iframes=document.querySelectorAll('iframe').length;const forms=document.querySelectorAll('form').length;const links=document.querySelectorAll('a[href]').length;const textLen=(document.body&&document.body.innerText?document.body.innerText.length:0);return ['=== حالة الأمان ===',https?'[آمن] بروتوكول HTTPS مفعل':'[خطر] الاتصال غير مشفر HTTP',hasCookie?'[ناجح] جلسة الكوكيز نشطة':'[فاشل] لا توجد كوكيز في المستند',iframes>2?'[تحذير] عدد الإطارات مرتفع: '+iframes:'[آمن] عدد الإطارات: '+iframes,pwdInputs>0?'[تنبيه] حقل كلمة مرور ظاهر في الصفحة':'[آمن] لا توجد حقول كلمة مرور ظاهرة','=== فحص البنية البرمجية ===',textLen>30?'[ناجح] DOM محمّل ('+textLen+' حرف)':'[فاشل] DOM فارغ أو قيد التحميل','[معلومة] URL: '+location.href,'[معلومة] Title: '+(document.title||'بدون عنوان'),'[معلومة] Scripts: '+scripts+' | Forms: '+forms+' | Links: '+links].join('\\n');})()"
+                runJsConsole("وحدة الفحص البرمجي (فحص / آمن / خطر)", js)
             }
             lower == "جلب" -> {
                 statusText = "جلب | استخراج البيانات..."
                 statusColor = OkGreen
-                runJsConsole(
-                    "وحدة الجلب الكامل (جلب)",
-                    """
-                    (function(){
-                      const txt = document.body.innerText || '';
-                      const phones = [...new Set((txt.match(/(\+?\d[\d\s\-]{7,14}\d)/g) || []))].slice(0,25);
-                      const mails = [...new Set((txt.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || []))].slice(0,25);
-                      const links = [...new Set(Array.from(document.querySelectorAll('a[href]')).map(e=>e.href).filter(h=>h.startsWith('http')))].slice(0,25);
-                      const meta = Array.from(document.querySelectorAll('meta[name],meta[property]')).map(m=>(m.getAttribute('name')||m.getAttribute('property'))+': '+(m.getAttribute('content')||'')).slice(0,12);
-                      return [
-                        '=== Meta ===',
-                        meta.join('\n') || '[فاشل] لا توجد وسوم Meta',
-                        '=== أرقام ===',
-                        phones.join('\n') || '[فاشل] لا يوجد أرقام',
-                        '=== بريد ===',
-                        mails.join('\n') || '[فاشل] لا يوجد بريد',
-                        '=== روابط ===',
-                        links.join('\n') || '[فاشل] لا يوجد روابط'
-                      ].join('\n');
-                    })()
-                    """.trimIndent()
-                )
+                val js = "(function(){const txt=(document.body&&document.body.innerText)||'';const phones=[...new Set((txt.match(/(\\+?\\d[\\d\\s\\-]{7,14}\\d)/g)||[]))].slice(0,25);const mails=[...new Set((txt.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi)||[]))].slice(0,25);const links=[...new Set(Array.from(document.querySelectorAll('a[href]')).map(e=>e.href).filter(h=>h.startsWith('http')))].slice(0,25);const meta=Array.from(document.querySelectorAll('meta[name],meta[property]')).map(m=>(m.getAttribute('name')||m.getAttribute('property'))+': '+(m.getAttribute('content')||'')).slice(0,12);return ['=== Meta ===',meta.join('\\n')||'[فاشل] لا توجد وسوم Meta','=== أرقام ===',phones.join('\\n')||'[فاشل] لا يوجد أرقام','=== بريد ===',mails.join('\\n')||'[فاشل] لا يوجد بريد','=== روابط ===',links.join('\\n')||'[فاشل] لا يوجد روابط'].join('\\n');})()"
+                runJsConsole("وحدة الجلب الكامل (جلب)", js)
             }
             lower.startsWith("تعديل ") -> {
-                val val = cmd.removePrefix("تعديل ").trim().replace("\\", "\\\\").replace("'", "\\'")
+                val rawNote = cmd.removePrefix("تعديل ").trim()
+                val b64 = Base64.encodeToString(rawNote.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                val jsJson = JSONObject.quote(b64)
                 statusText = "تعديل | حقن JS في الصفحة..."
                 statusColor = WarnOrange
-                wv.evaluateJavascript(
-                    """
-                    (function(){
-                      try {
-                        document.title = '$val';
-                        let bar = document.getElementById('fumax-dev-bar');
-                        if (!bar) {
-                          bar = document.createElement('div');
-                          bar.id = 'fumax-dev-bar';
-                          bar.style.cssText = 'position:sticky;top:0;z-index:999999;background:#1877F2;color:#fff;padding:6px 10px;font-size:12px;font-weight:bold;';
-                          document.body.prepend(bar);
-                        }
-                        bar.textContent = '[ناجح] تعديل: $val';
-                        return '[ناجح] تم التعديل في DOM';
-                      } catch(e) {
-                        return '[فاشل] ' + e.message;
-                      }
-                    })()
-                    """.trimIndent()
-                ) { res ->
-                    val msg = try { JSONTokener(res ?: "").nextValue().toString() } catch (_: Exception) { res ?: "" }
+                val js = "(function(){try{const note=decodeURIComponent(escape(atob($jsJson)));document.title=note;let bar=document.getElementById('fumax-dev-bar');if(!bar){bar=document.createElement('div');bar.id='fumax-dev-bar';bar.style.cssText='position:sticky;top:0;z-index:999999;background:#1877F2;color:#fff;padding:6px 10px;font-size:12px;font-weight:bold;';(document.body||document.documentElement).prepend(bar);}bar.textContent='[ناجح] تعديل: '+note;return '[ناجح] تم التعديل في DOM';}catch(e){return '[فاشل] '+e.message;}})()"
+                wv.evaluateJavascript(js) { res ->
+                    val msg = decodeJsResult(res)
                     statusText = msg
                     statusColor = if (msg.contains("ناجح")) OkGreen else DangerRed
                 }
@@ -278,7 +223,6 @@ fun FumaxOfficialShell() {
     }
 
     Column(modifier = Modifier.fillMaxSize().background(DarkBg)) {
-        // شريط علوي يشبه هوية فيسبوك مع حالة برمجية ملونة
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -290,7 +234,6 @@ fun FumaxOfficialShell() {
             Text(statusText, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))
         }
 
-        // شريط أوامر سريع مدمج
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -323,7 +266,6 @@ fun FumaxOfficialShell() {
             )
         }
 
-        // واجهة التصفح الرئيسية
         AndroidView(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             factory = { context ->
@@ -382,7 +324,6 @@ fun FumaxOfficialShell() {
             }
         )
 
-        // خانة الأوامر البرمجية في الأسفل
         Row(
             modifier = Modifier.fillMaxWidth().background(DarkBar).padding(8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
