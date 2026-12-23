@@ -21,6 +21,13 @@ jobs:
         run: |
           mkdir -p app/src/main/java/com/fumax/app
 
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          kotlin.code.style=official
+          EOF
+
           cat << 'EOF' > settings.gradle.kts
           pluginManagement {
               repositories {
@@ -67,7 +74,10 @@ jobs:
 
               signingConfigs {
                   create("release") {
-                      storeFile = file(System.getenv("FUMAX_KEYSTORE") ?: "fumax-release.jks")
+                      val ksPath = System.getenv("FUMAX_KEYSTORE")
+                      if (!ksPath.isNullOrBlank()) {
+                          storeFile = file(ksPath)
+                      }
                       storePassword = System.getenv("FUMAX_STORE_PASS") ?: "fumax123456"
                       keyAlias = System.getenv("FUMAX_KEY_ALIAS") ?: "fumax"
                       keyPassword = System.getenv("FUMAX_KEY_PASS") ?: "fumax123456"
@@ -320,7 +330,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add settings.gradle.kts build.gradle.kts app/
+          git add gradle.properties settings.gradle.kts build.gradle.kts app/
           if ! git diff --cached --quiet; then
             git commit -m "Generate fumax Android project files"
             git push
@@ -344,11 +354,12 @@ jobs:
 
       - name: Generate signing keystore
         env:
-          FUMAX_KEYSTORE: fumax-release.jks
+          FUMAX_KEYSTORE: ${{ github.workspace }}/fumax-release.jks
           FUMAX_STORE_PASS: fumax123456
           FUMAX_KEY_ALIAS: fumax
           FUMAX_KEY_PASS: fumax123456
         run: |
+          rm -f "$FUMAX_KEYSTORE"
           keytool -genkeypair -v \
             -keystore "$FUMAX_KEYSTORE" \
             -alias "$FUMAX_KEY_ALIAS" \
@@ -359,12 +370,19 @@ jobs:
 
       - name: Build Release APK
         env:
-          FUMAX_KEYSTORE: fumax-release.jks
+          FUMAX_KEYSTORE: ${{ github.workspace }}/fumax-release.jks
           FUMAX_STORE_PASS: fumax123456
           FUMAX_KEY_ALIAS: fumax
           FUMAX_KEY_PASS: fumax123456
         run: |
-          ./gradlew assembleRelease --stacktrace
+          set -o pipefail
+          ./gradlew assembleRelease --console=plain 2>&1 | tee build.log
+          EXIT_CODE=${PIPESTATUS[0]}
+          if [ $EXIT_CODE -ne 0 ]; then
+            echo "=== FAILURE SUMMARY ==="
+            grep -E "Task .* FAILED|FAILURE:|> |e: " build.log | tail -n 40
+            exit $EXIT_CODE
+          fi
           cp app/build/outputs/apk/release/app-release.apk fumax.apk
 
       - name: Upload fumax APK
